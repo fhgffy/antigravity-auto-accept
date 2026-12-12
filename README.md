@@ -18,7 +18,7 @@
 
 Antigravity's [IDE settings documentation](https://antigravity.google/docs/settings?tab=ide) describes terminal **Always Proceed**, with denylist exceptions. Native permission features differ by product and platform: [Antigravity 2.0 and Antigravity IDE have separate release tracks](https://antigravity.google/docs/changelog). If your installed version's native controls meet your needs, they may be sufficient.
 
-原生 Turbo 已能覆盖不少日常命令和文件访问；如果当前版本的原生设置已经满足需求，可以直接使用。扩展保留的价值是兼容仍显示审批卡片的工作流和旧版 IDE。本轮在 IDE 2.6.0、后端 1.4.10 中，使用独立项目钩子生成真实命令审批，验证了自动提交及命令原始输出。App、CLI 与 IDE 的更新及权限能力分别核对；浏览器站点审批的本轮实测边界见[验证记录](docs/verification-2026-11-10-ide260.md)。
+如果原生 Turbo 已能覆盖你的日常命令和文件访问，可以直接使用原生设置。对于仍显示审批卡片的工作流，5.3.19 在 IDE 2.7.0、后端 1.5.30 上通过了两次真实英文文件读取审批。简体和繁体中文使用模拟表单验证，详见[兼容性记录](docs/ide-compatibility.md)。IDE 2.6.0 上的终端命令审批及浏览器站点审批的验证范围见 [5.3.17 验证记录](docs/verification-2026-11-10-ide260.md)。
 
 - Installation enables scanning by default; a **trusted workspace, local Windows host, and accessible IDE window** are required. The extension does not edit the IDE's permission settings; a scoped **Allow** it clicks is recorded by Antigravity just as your own click would be.
 - Enabling the extension authorizes it to accept agent approvals for you, including conversation-, workspace- and site-scoped **Allow** buttons such as **Allow in Conversation** and `Allow <host>`; when a card also offers a one-time choice, that choice is used. Plan review **Proceed**, error **Retry**, agent questions, sign-in or payment prompts and workspace trust stay manual.
