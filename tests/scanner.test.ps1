@@ -14,8 +14,10 @@ if ($parseErrors.Count -gt 0) { throw "Scanner parse errors: $($parseErrors -joi
 $checks = 1
 
 # 2026-10-06：实际按钮函数依赖源码匹配表，测试也加载原表，避免空变量把误批掩盖成未命中。
-foreach ($name in @('targetPrefixes', 'excludeExact', 'exactOnly')) {
+foreach ($name in @('targetPrefixes', 'excludeExact', 'exactOnly', 'permissionTargetNames')) { # 2026-12-12
     $assignment = $ast.FindAll({ param($node) $node -is [Management.Automation.Language.AssignmentStatementAst] -and $node.Left -is [Management.Automation.Language.VariableExpressionAst] -and $node.Left.VariablePath.UserPath -eq $name }, $true)
+    # 2026-12-12：旧版直接使用英文常量，允许外部旧包进入同一组行为回归。
+    if ($ScannerSourcePath -and $name -eq 'permissionTargetNames' -and $assignment.Count -eq 0) { continue }
     if ($assignment.Count -ne 1) { throw "Missing button matching table: $name" }
     . ([scriptblock]::Create($assignment[0].Extent.Text))
 }
@@ -407,6 +409,40 @@ foreach ($case in @(
     $checks++
 }
 Write-Output 'PASS permission-card scope, one-time selection, and unreadable selection skip'
+
+# 2026-12-12：用后端 1.5.30 简繁中文目录派生权限卡，覆盖首次选择、提交前复核及目标替换。
+$localizedCards = @(
+    @{ Label='zh-CN'; Target='编辑权限目标'; Once='1 是，仅允许这一次'; Scope='2 是，并在此对话中始终允许'; Denial='3 否 （告诉智能体接下来该做什么）'; Mode=''; Expected=1 },
+    @{ Label='zh-TW'; Target='編輯權限目標'; Once='是，這次允許'; Scope='是，並一律允許'; Denial='不要 (告訴代理該怎麼做)'; Mode=''; Expected=1 },
+    @{ Label='zh-CN filtered'; Target='编辑权限目标'; Once='是，仅允许这一次'; Denial='否'; Mode=''; Expected=1 },
+    @{ Label='zh-TW filtered'; Target='編輯權限目標'; Once='1 是，這次允許'; Denial='2 不要'; Mode=''; Expected=1 },
+    @{ Label='zh-CN URL'; Target='编辑权限目标'; Once='1 是，仅允许这一次'; Scope='2 是，在此对话中允许 localhost'; Denial='3 否'; Mode=''; Expected=1 },
+    @{ Label='zh-TW URL'; Target='編輯權限目標'; Once='1 是，這次允許'; Scope='2 是，在此對話中允許 localhost'; Denial='3 不要'; Mode=''; Expected=1 },
+    @{ Label='question'; Target='编辑回答'; Once='1 是，仅允许这一次'; Denial='2 否'; Mode=''; Expected=0 },
+    @{ Label='persistent'; Target='编辑权限目标'; Once='1 是，并始终允许'; Denial='2 否'; Mode=''; Expected=0 },
+    @{ Label='wrong denial'; Target='编辑权限目标'; Once='1 是，仅允许这一次'; Denial='2 否则继续'; Mode=''; Expected=0 },
+    @{ Label='unknown scope'; Target='編輯權限目標'; Once='1 是，這次允許'; Scope='2 在此對話中討論'; Denial='3 不要'; Mode=''; Expected=0 },
+    @{ Label='mixed targets'; Target='编辑权限目标'; Once='1 是，仅允许这一次'; Denial='2 否'; Mode='duplicate'; Expected=0 },
+    @{ Label='changed value'; Target='编辑权限目标'; Once='1 是，仅允许这一次'; Denial='2 否'; Mode='submit-scroll-target-changed'; Expected=0 },
+    @{ Label='replaced target'; Target='編輯權限目標'; Once='1 是，這次允許'; Denial='2 不要'; Mode='option-scroll-target-replaced'; Expected=0 }
+)
+foreach ($case in $localizedCards) {
+    $window = New-TestApprovalWindow $true $false $true $case.Mode
+    $card = $window.Card
+    $card.Edits[0].Current.Name = $case.Target
+    if ($case.Mode -eq 'duplicate') { $card.Edits += [pscustomobject]@{ Current = [pscustomobject]@{ Name = 'Edit permission target' } } }
+    $card.Radios[0].Current.Name = $case.Once
+    $card.Radios[2].Current.Name = $case.Denial
+    if ($case.Scope) { $card.Radios[1].Current.Name = $case.Scope }
+    else { $card.Radios = @($card.Radios[0], $card.Radios[2]) }
+    $card.Buttons[0].Current.Name = '提交 ↵'
+    $actual = Invoke-ApprovalCards $window 123 ([IntPtr]42)
+    if ($actual -ne ($case.Expected -eq 1) -or $card.Buttons[0].Invocations -ne $case.Expected) {
+        throw "Localized permission mismatch: $($case.Label) expected=$($case.Expected) actual=$($card.Buttons[0].Invocations)"
+    }
+    $checks++
+}
+Write-Output ('PASS derived localized permission cards: ' + $localizedCards.Count)
 
 # 2026-11-11：原生 IDE 2.6.0 在单选项与权限卡间新增分组；复用真实审批入口验证两端父链、滚动与越界拒绝。
 $nestedCardCases=@(

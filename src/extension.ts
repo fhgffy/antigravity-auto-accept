@@ -92,12 +92,16 @@ export function activate(context: vscode.ExtensionContext) {
         outputChannel.show(true);
     });
 
+    let config = getConfig(); // 2026-11-19：保存上次生效配置，用于识别无需重启的修改。
     const configWatcher = vscode.workspace.onDidChangeConfiguration((event) => {
         if (!event.affectsConfiguration('antigravityAutoAccept')) { return; }
-        updateStatusBar();
+        /* 2026-11-19：按实际运行值比较，取整、限幅或回退后相同的设置无需中断扫描。 */
+        const previous = config;
+        config = getConfig();
+        updateStatusBar(config);
         /* 2026-10-07：展示和下次激活选项不影响当前扫描，只有运行参数变化才重启。 */
-        if (isEnabled && ['pollMs', 'cooldownMs', 'restoreCursor'].some(key =>
-            event.affectsConfiguration(`antigravityAutoAccept.${key}`))) {
+        if (isEnabled && (previous.pollMs !== config.pollMs || previous.cooldownMs !== config.cooldownMs
+            || previous.restoreCursor !== config.restoreCursor)) {
             restartAutoClicker('settings changed');
         }
     });
@@ -113,8 +117,9 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(toggleCmd, startCmd, stopCmd, restartCmd, showOutputCmd, configWatcher, trustWatcher);
 
     // 自动启动
-    isEnabled = getConfig().autoStart;
-    updateStatusBar();
+    /* 2026-11-19：激活和状态栏使用同一份配置。 */
+    isEnabled = config.autoStart;
+    updateStatusBar(config);
     if (isEnabled) {
         startAutoClicker();
     } else {
@@ -359,8 +364,7 @@ function restartAutoClicker(reason: string) {
 }
 
 // 2026-07-28 状态栏直接展示当前扫描节奏，减少必须打开日志排查的成本 //***
-function updateStatusBar() {
-    const config = getConfig();
+function updateStatusBar(config = getConfig()) { // 2026-11-19：配置事件传入已读取的值。
     if (isEnabled) {
         /* 2026-10-05：只有收到 READY 才显示 ON，等待接管与重启期间显示实际状态。 */
         const state = scannerState === 'ready' ? 'ON' : (scannerState ?? 'starting').toUpperCase();
@@ -378,16 +382,18 @@ function updateStatusBar() {
 function getConfig(): AutoAcceptConfig {
     const config = vscode.workspace.getConfiguration('antigravityAutoAccept');
     return {
-        autoStart: config.get<boolean>('autoStart', true),
-        pollMs: clamp(config.get<number>('pollMs', 500), 100, 5000),
-        cooldownMs: clamp(config.get<number>('cooldownMs', 1500), 300, 10000),
-        restoreCursor: config.get<boolean>('restoreCursor', true),
-        showNotifications: config.get<boolean>('showNotifications', false),
+        /* 2026-11-19：手写设置可能与清单类型不符，只有布尔值才能开启自动启动、开启通知或关闭光标恢复。 */
+        autoStart: config.get<unknown>('autoStart', true) === true,
+        pollMs: clamp(config.get('pollMs'), 100, 5000, 500),
+        cooldownMs: clamp(config.get('cooldownMs'), 300, 10000, 1500),
+        restoreCursor: config.get<unknown>('restoreCursor') !== false,
+        showNotifications: config.get<unknown>('showNotifications') === true,
     };
 }
 
-function clamp(value: number | undefined, min: number, max: number): number {
-    if (typeof value !== 'number' || Number.isNaN(value)) { return min; }
+function clamp(value: unknown, min: number, max: number, fallback: number): number {
+    /* 2026-11-19：无效间隔回到清单默认值，避免错误配置触发最快轮询。 */
+    if (typeof value !== 'number' || !Number.isFinite(value)) { return fallback; }
     return Math.min(Math.max(Math.round(value), min), max);
 }
 

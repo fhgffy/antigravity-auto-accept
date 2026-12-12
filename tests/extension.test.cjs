@@ -30,7 +30,8 @@ function createHarness(options = {}) {
     const output = { appendLine: line => logs.push(line), show() {}, dispose() {} };
     const workspace = {
         isTrusted: options.trusted ?? true,
-        getConfiguration: () => ({ get: (key, fallback) => config[key] ?? fallback }),
+        /* 2026-11-19：宿主只为缺失值提供默认值，显式 null 应交给扩展验证。 */
+        getConfiguration: () => ({ get: (key, fallback) => config[key] === undefined ? fallback : config[key] }),
         onDidChangeConfiguration: listener => {
             configListener = listener;
             return { dispose() {} };
@@ -553,6 +554,31 @@ test('禁用自动启动仍可手动启动，无关配置不会重启', () => {
     assert.equal(harness.children[0].child.killCalls, 0);
 });
 
+/* 2026-11-19：设置文件可包含不符合声明的值，自动启动和通知只接受显式布尔开关。 */
+test('配置类型异常时不会误开自动启动或弹出通知', () => {
+    for (const invalid of ['false', 1, {}, null]) {
+        const harness = createHarness({ config: { autoStart: invalid, showNotifications: invalid } });
+        assert.equal(harness.children.length, 0);
+        assert.match(harness.status.text, /OFF/);
+        harness.command('start');
+        assert.equal(harness.children.length, 1);
+        assert.equal(harness.info.length, 0);
+    }
+});
+
+/* 2026-11-19：非法参数恢复清单默认值，合法间隔继续取整并限制范围。 */
+test('配置类型异常时回退默认扫描参数，数值边界沿用原取整规则', () => {
+    for (const [pollMs, cooldownMs, restoreCursor, expected] of [
+        ['500', '1500', 'invalid', "-PollMs 500 -CooldownMs 1500 -RestoreCursor 'true'"],
+        [Infinity, NaN, 0, "-PollMs 500 -CooldownMs 1500 -RestoreCursor 'true'"],
+        [0, 12000, false, "-PollMs 100 -CooldownMs 10000 -RestoreCursor 'false'"],
+        [549.8, 699.2, true, "-PollMs 550 -CooldownMs 699 -RestoreCursor 'true'"],
+    ]) {
+        const harness = createHarness({ config: { pollMs, cooldownMs, restoreCursor } });
+        assert.ok(getScannerCommand(harness.children[0]).includes(expected), expected);
+    }
+});
+
 /* 2026-10-05：执行扩展实际生成的启动命令，仅增加无点击自测开关，验证 Windows PowerShell 的编码与完整参数协议。 */
 test('真实 PowerShell 启动协议通过扫描器自测且 stderr 为空', { skip: process.platform !== 'win32' }, () => {
     const harness = createHarness();
@@ -620,6 +646,23 @@ test('通知和自动启动设置变化不会重启当前扫描器', () => {
     assert.equal(harness.timers.size, 0);
     assert.equal(harness.children.length, 1);
     assert.match(harness.status.text, /ON/);
+});
+
+/* 2026-11-19：改写后生效值相同的设置应保留当前扫描进程。 */
+test('配置取整、钳制或类型回退后值相同时保留当前进程', () => {
+    const harness = createHarness({ config: { pollMs: 500, cooldownMs: 10000 } });
+    const child = harness.children[0].child;
+    child.stdout.write('___AUTOCLICK_READY___\n');
+    harness.changeConfig({ pollMs: 500.2 });
+    harness.changeConfig({ cooldownMs: 20000 });
+    harness.changeConfig({ restoreCursor: 'invalid' });
+    assert.equal(child.killCalls, 0);
+    assert.equal(harness.timers.size, 0);
+    assert.match(harness.status.text, /ON/);
+    harness.changeConfig({ pollMs: 501 });
+    assert.equal(child.killCalls, 1);
+    harness.flushTimers();
+    assert.match(getScannerCommand(harness.children[1]), /-PollMs 501\b/);
 });
 
 test('每项实际扫描参数变化都会使用最新配置重启', () => {

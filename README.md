@@ -1,4 +1,4 @@
-# 🚀 Antigravity Auto Accept v5.3.17
+# 🚀 Antigravity Auto Accept v5.3.19
 
 **Automatically accept supported agent approval buttons in Antigravity IDE on Windows.**
 **Windows 上自动接受 Antigravity IDE 支持的 Agent 审批按钮，无需调试端口或命令白名单配置。**
@@ -18,7 +18,7 @@
 
 Antigravity's [IDE settings documentation](https://antigravity.google/docs/settings?tab=ide) describes terminal **Always Proceed**, with denylist exceptions. Native permission features differ by product and platform: [Antigravity 2.0 and Antigravity IDE have separate release tracks](https://antigravity.google/docs/changelog). If your installed version's native controls meet your needs, they may be sufficient.
 
-原生 Turbo 已能覆盖不少日常命令和文件访问；如果当前版本的原生设置已经满足需求，可以直接使用。扩展保留的价值是兼容仍显示审批卡片的工作流和旧版 IDE。本轮在 IDE 2.6.0、后端 1.4.10 中，使用独立项目钩子生成真实命令审批，验证了自动提交及命令原始输出。App、CLI 与 IDE 的更新及权限能力分别核对；浏览器站点审批的本轮实测边界见[验证记录](docs/verification-2026-11-10-ide260.md)。
+如果原生 Turbo 已能覆盖你的日常命令和文件访问，可以直接使用原生设置。对于仍显示审批卡片的工作流，5.3.19 在 IDE 2.7.0、后端 1.5.30 上通过了两次真实英文文件读取审批。简体和繁体中文使用模拟表单验证，详见[兼容性记录](docs/ide-compatibility.md)。IDE 2.6.0 上的终端命令审批及浏览器站点审批的验证范围见 [5.3.17 验证记录](docs/verification-2026-11-10-ide260.md)。
 
 - Installation enables scanning by default; a **trusted workspace, local Windows host, and accessible IDE window** are required. The extension does not edit the IDE's permission settings; a scoped **Allow** it clicks is recorded by Antigravity just as your own click would be.
 - Enabling the extension authorizes it to accept agent approvals for you, including conversation-, workspace- and site-scoped **Allow** buttons such as **Allow in Conversation** and `Allow <host>`; when a card also offers a one-time choice, that choice is used. Plan review **Proceed**, error **Retry**, agent questions, sign-in or payment prompts and workspace trust stay manual.
@@ -156,6 +156,16 @@ The defaults still work with zero configuration. Advanced users can tune these i
 ## 📋 Changelog | 更新日志
 
 这里仅列用户可感知的运行变化；构建、自测和完整历史见[维护记录](docs/verification-2026-10-21-maintenance-archive.md)。
+
+### v5.3.19 — 中文权限表单（2026-12-12）
+
+- 识别后端 1.5.30 的简体、繁体中文权限目标和“仅允许这一次”选项。提交前仍会核对同一张卡片、原始目标和选中状态。
+- A permission card in Simplified or Traditional Chinese can now use its one-time option. The scanner still verifies the original target before submitting.
+
+### v5.3.18 — 配置兼容（2026-11-19）
+
+- `autoStart` 和 `showNotifications` 只接受布尔值。手写设置中的字符串 `"false"` 不会触发自动启动或通知。
+- 无效间隔恢复默认值（轮询 500 ms、冷却 1500 ms）。调整设置后，只有生效的扫描参数发生变化才重启。
 
 ### v5.3.17 — IDE 2.6.0 审批兼容（2026-11-11）
 
