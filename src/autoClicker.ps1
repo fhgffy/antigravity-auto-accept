@@ -764,6 +764,8 @@ Add-Type -AssemblyName UIAutomationClient
 $targetPrefixes = @('Run', 'Accept', 'Allow', 'Execute', 'Approve', '运行', '接受', '允许', '同意', '批准', '执行')
 $excludeExact = @('Run and Debug', 'Run Task', 'Run Build Task', 'Run File', 'Always run', 'Run Extension', 'Run Selection')
 $exactOnly = @('全部接受', '全部同意', '全部允许', '全部批准')
+# 2026-12-12：发现、取值和动作前复核共用后端 1.5.30 的权限目标名称，混合语言重复目标也要拒绝。
+$permissionTargetNames = @('Edit permission target', '编辑权限目标', '編輯權限目標')
 
 # 2026-07-28 前缀匹配必须有边界，避免 Application/Continuous 这类普通按钮被误点
 function Test-PrefixBoundary([string]$Rest) {
@@ -897,12 +899,14 @@ function Get-ButtonCenter($Rectangle) {
 
 # 2026-10-05：仅允许明确的本次审批，始终允许和拒绝选项不参与自动选择。
 function Test-OneTimeApprovalName([string]$Name) {
-    return $Name.Trim() -in @('1 Yes, allow this time', 'Yes, allow this time', '1 是，仅本次允许', '是，仅本次允许', '1 是，允许本次', '是，允许本次', '1 仅允许本次', '仅允许本次')
+    # 2026-12-12：保留旧标签，只去掉第一项的快捷键编号，精确匹配简繁中文的本次允许。
+    $label = $Name.Trim() -replace '^1 ', ''
+    return $label -in @('Yes, allow this time', '是，仅本次允许', '是，允许本次', '仅允许本次', '是，仅允许这一次', '是，這次允許')
 }
 
 # 2026-10-05：权限目标编辑框与同问题的本次、始终、拒绝选项必须在同一卡片内。
 function Test-ApprovalCardShape($EditNames, $OptionIds, $OptionNames, $SubmitNames) {
-    if (@($EditNames | Where-Object { $_ -eq 'Edit permission target' }).Count -ne 1) { return $false }
+    if (@($EditNames | Where-Object { $_ -in $permissionTargetNames }).Count -ne 1) { return $false } # 2026-12-12
     # 2026-10-31：IDE 2.6.0 可过滤持久授权范围，仅本次与拒绝两项也构成完整审批；同卡片和目标门保持不变。
     if ($OptionIds.Count -lt 2 -or $OptionIds.Count -ne $OptionNames.Count) { return $false }
     $oneTimeIndex = -1
@@ -918,8 +922,15 @@ function Test-ApprovalCardShape($EditNames, $OptionIds, $OptionNames, $SubmitNam
         if (-not $id.StartsWith($questionPrefix, [StringComparison]::Ordinal)) { return $false }
     }
     # 2026-10-31：有额外范围时仍需识别授权选项；新版 URL 会话范围标签没有 always，不能据此漏掉本次许可。
-    if ($OptionIds.Count -gt 2 -and @($OptionNames | Where-Object { $_ -match '\balways allow\b|始终允许|总是允许|始终同意|总是同意|^(\d+\s+)?Yes, allow .+ in this conversation$' }).Count -eq 0) { return $false }
-    if (@($OptionNames | Where-Object { $_ -match '^(\d+\s+)?No\b|拒绝|不同意|不允许' }).Count -eq 0) { return $false }
+    # 2026-12-12：范围和拒绝文案只用于确认表单结构，“否”和“不要”可带括号内的输入提示。
+    if ($OptionIds.Count -gt 2 -and @($OptionNames | Where-Object {
+        $_ -match '\balways allow\b|始终允许|总是允许|始终同意|总是同意|一律允許' -or
+        $_ -match '^(\d+\s+)?(Yes, allow .+ in this conversation|是，在此对话中允许 .+|是，在此對話中允許 .+)$'
+    }).Count -eq 0) { return $false }
+    if (@($OptionNames | Where-Object {
+        $_ -match '^(\d+\s+)?No\b|拒绝|不同意|不允许' -or
+        $_ -match '^(\d+\s+)?(否|不要)(\s*[（(].*[）)])?$'
+    }).Count -eq 0) { return $false }
     return @($SubmitNames | Where-Object { $_ -match '^(Submit|提交)(\s*[↵⏎])?$' }).Count -eq 1
 }
 
@@ -941,7 +952,7 @@ function Test-LiveApprovalCard($Card, $ExpectedTarget = $null) {
     # 2026-10-06：滚动和宿主查询后同时验证目标控件身份与原始值，命令变化时不能沿用旧批准。
     if (-not (Test-ApprovalCardShape @($edits | ForEach-Object { $_.Current.Name }) @($radios | ForEach-Object { $_.Current.AutomationId }) @($radios | ForEach-Object { $_.Current.Name }) @($buttons | ForEach-Object { $_.Current.Name }))) { return $false }
     if ($null -ne $ExpectedTarget) {
-        $target = @($edits | Where-Object { $_.Current.Name -eq 'Edit permission target' })[0]
+        $target = @($edits | Where-Object { $_.Current.Name -in $permissionTargetNames })[0] # 2026-12-12
         if (($target.GetRuntimeId() -join '.') -ne $ExpectedTarget.Id) { return $false }
         $value = $target.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
         if (-not [string]::Equals($value, $ExpectedTarget.Value, [StringComparison]::Ordinal)) { return $false }
@@ -1320,7 +1331,7 @@ function Invoke-ApprovalCards($Window, [int]$WindowProcessId, [IntPtr]$WindowHan
             # 2026-10-06：保存当前表单归属，滚动导致控件移到其他表单时不能继续选择或提交。
             $cardId = $card.GetRuntimeId() -join '.'
             $stage = 'target-pattern'
-            $target = @($card.FindAll([System.Windows.Automation.TreeScope]::Descendants, $editCondition) | Where-Object { $_.Current.Name -eq 'Edit permission target' })[0]
+            $target = @($card.FindAll([System.Windows.Automation.TreeScope]::Descendants, $editCondition) | Where-Object { $_.Current.Name -in $permissionTargetNames })[0] # 2026-12-12
             try {
                 # 2026-10-23：目标模式可用性只用于日志，按分类到期后再查询。
                 Write-ApprovalDiagnostic -Category 'permission-target-pattern' -MessageFactory {

@@ -1,4 +1,4 @@
-# 🚀 Antigravity Auto Accept v5.3.17
+# 🚀 Antigravity Auto Accept v5.3.19
 
 **Automatically accept supported agent approval buttons in Antigravity IDE on Windows.**
 **Windows 上自动接受 Antigravity IDE 支持的 Agent 审批按钮，无需调试端口或命令白名单配置。**
@@ -156,6 +156,16 @@ The defaults still work with zero configuration. Advanced users can tune these i
 ## 📋 Changelog | 更新日志
 
 这里仅列用户可感知的运行变化；构建、自测和完整历史见[维护记录](docs/verification-2026-10-21-maintenance-archive.md)。
+
+### v5.3.19 — 中文权限表单（2026-12-12）
+
+- 识别后端 1.5.30 的简体、繁体中文权限目标和“仅允许这一次”选项。提交前仍会核对同一张卡片、原始目标和选中状态。
+- A permission card in Simplified or Traditional Chinese can now use its one-time option. The scanner still verifies the original target before submitting.
+
+### v5.3.18 — 配置兼容（2026-11-19）
+
+- `autoStart` 和 `showNotifications` 只接受布尔值。手写设置中的字符串 `"false"` 不会触发自动启动或通知。
+- 无效间隔恢复默认值（轮询 500 ms、冷却 1500 ms）。调整设置后，只有生效的扫描参数发生变化才重启。
 
 ### v5.3.17 — IDE 2.6.0 审批兼容（2026-11-11）
 

@@ -6,8 +6,9 @@ $source=[IO.File]::ReadAllText($scannerPath,[Text.Encoding]::UTF8)
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseInput($source,[ref]$tokens,[ref]$errors)
 if($errors.Count){throw 'Replay scanner parse failed'}
-foreach($name in @('targetPrefixes','excludeExact','exactOnly')){
+foreach($name in @('targetPrefixes','excludeExact','exactOnly','permissionTargetNames')){ # 2026-12-12
     $assignment=@($ast.FindAll({param($n)$n -is [Management.Automation.Language.AssignmentStatementAst]-and$n.Left -is [Management.Automation.Language.VariableExpressionAst]-and$n.Left.VariablePath.UserPath-ceq$name},$true))
+    if($ScannerSourcePath -and $name -eq 'permissionTargetNames' -and $assignment.Count -eq 0){continue} # 2026-12-12
     if($assignment.Count-ne1){throw 'Replay matching table missing'}
     . ([scriptblock]::Create($assignment[0].Extent.Text))
 }
